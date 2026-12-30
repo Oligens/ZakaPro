@@ -26,7 +26,8 @@ import {
 } from "../_lib.js";
 
 function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"\']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '" ': "&quot;", "\'": "&#39;" }[char]));
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  return String(value ?? "").replace(/[&<>"']/g, (char) => entities[char]);
 }
 
 function verificationEmailHtml(name, link) {
