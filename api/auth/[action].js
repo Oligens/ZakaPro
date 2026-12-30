@@ -229,7 +229,7 @@ export default async function handler(req, res) {
       const token = String(body.token || "");
       const email = String(body.email || "").trim().toLowerCase();
       const code = String(body.code || "").trim();
-      if (!token && (!EMAIL_RE.test(email) || !/^\\d{6}$/.test(code))) {
+      if (!token && (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code))) {
         return sendJson(res, 400, { error: "Adresse email et code à 6 chiffres requis.", code: "invalid_code" });
       }
       const supplied = token || crypto.createHmac("sha256", process.env.JWT_SECRET).update(code).digest("hex");
