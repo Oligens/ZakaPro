@@ -1,17 +1,10 @@
-import { pool, dbReady, requireAuth, readBody, sendJson } from "../../_lib.js";
+import { pool, dbReady, requireAuth, readBody, sendJson, validateWebhookUrl } from "../../_lib.js";
 import { requireActiveSubscription } from "../../_subscription.js";
 
 const MAX_URL_LENGTH = 2048;
 
-function normalizeWebhookUrl(value) {
-  const raw = String(value ?? "").trim();
-  if (!raw) return "";
-  if (raw.length > MAX_URL_LENGTH) throw new Error("L'URL du webhook ne peut pas dépasser 2048 caractères.");
-  let parsed;
-  try { parsed = new URL(raw); } catch { throw new Error("URL de webhook invalide."); }
-  if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Le webhook doit utiliser HTTP ou HTTPS.");
-  if (!parsed.hostname) throw new Error("Domaine du webhook manquant.");
-  return parsed.toString();
+async function normalizeWebhookUrl(value) {
+  return validateWebhookUrl(value);
 }
 
 export default async function handler(req, res) {
@@ -43,7 +36,7 @@ export default async function handler(req, res) {
 
     await requireActiveSubscription(session.sub);
     const body = await readBody(req);
-    const webhookUrl = normalizeWebhookUrl(body.webhookUrl ?? body.callbackUrl ?? body.url);
+    const webhookUrl = await normalizeWebhookUrl(body.webhookUrl ?? body.callbackUrl ?? body.url);
 
     const updated = await pool.query(
       `UPDATE apps SET webhook_url = $1 WHERE user_id = $2 AND id = $3 RETURNING id, name, public_key, webhook_url`,
@@ -58,7 +51,7 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     if (err?.code === "subscription_required") return sendJson(res, 403, { error: err.message, code: err.code });
-    if (/URL de webhook|webhook doit|Domaine du webhook|dépasser 2048/.test(String(err?.message || ""))) {
+    if (/URL de webhook|webhook doit|Domaine du webhook|privées|publique|identifiants intégrés|résolu|trop longue/.test(String(err?.message || ""))) {
       return sendJson(res, 400, { error: err.message, code: "invalid_webhook_url" });
     }
     console.error("[zakapro:apps:webhook]", err);
