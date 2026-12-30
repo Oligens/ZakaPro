@@ -11,7 +11,8 @@ import { Pool } from "@neondatabase/serverless";
 import ws from "ws";
 import jwt from "jsonwebtoken";
 
-const JWT_SECRET = process.env.JWT_SECRET || "zakapro_dev_secret_change_me_in_production_0123456789abcdef";
+const JWT_SECRET = String(process.env.JWT_SECRET || "").trim();
+const JWT_SECRET_MIN_LENGTH = 32;
 const COOKIE_NAME = "zakapro_token";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 jours
 
@@ -35,12 +36,19 @@ export function dbReady() {
   return pool !== null;
 }
 
+// Aucune clé de session de secours : une configuration absente ou trop courte
+// doit désactiver explicitement l’authentification plutôt que signer des JWT prévisibles.
+export function authReady() {
+  return JWT_SECRET.length >= JWT_SECRET_MIN_LENGTH;
+}
+
 function cookieAttributes() {
   const secure = process.env.VERCEL || process.env.NODE_ENV === "production" ? "Secure;" : "";
   return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${COOKIE_MAX_AGE}; ${secure}`;
 }
 
 export function signToken(user) {
+  if (!authReady()) throw new Error("JWT_SECRET absent ou trop court : configurez une clé aléatoire d’au moins 32 caractères.");
   return jwt.sign({ sub: user.id, email: user.email, name: user.name }, JWT_SECRET, { expiresIn: "7d" });
 }
 
@@ -66,8 +74,8 @@ export function parseCookies(req) {
 export function getSession(req) {
   try {
     const token = parseCookies(req)[COOKIE_NAME];
-    if (!token) return null;
-    return jwt.verify(token, JWT_SECRET);
+    if (!authReady() || !token) return null;
+    return jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] });
   } catch {
     return null;
   }
@@ -93,21 +101,44 @@ export function sendJson(res, status, body) {
   res.end(JSON.stringify({ success: status < 400, ...body }));
 }
 
-export function readBody(req) {
+export function readBody(req, maxBytes = 1_000_000) {
   return new Promise((resolve, reject) => {
+    const declaredLength = Number(req.headers?.["content-length"] || 0);
+    if (declaredLength > maxBytes) {
+      reject(new Error("Corps de requête trop volumineux"));
+      return;
+    }
+
     let data = "";
+    let receivedBytes = 0;
+    let settled = false;
     req.on("data", (chunk) => {
-      data += chunk;
-      if (data.length > 1_000_000) reject(new Error("Corps de requête trop volumineux"));
+      if (settled) return;
+      const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+      receivedBytes += Buffer.byteLength(text, "utf8");
+      if (receivedBytes > maxBytes) {
+        settled = true;
+        reject(new Error("Corps de requête trop volumineux"));
+        return;
+      }
+      data += text;
     });
     req.on("end", () => {
+      if (settled) return;
       try {
-        resolve(data ? JSON.parse(data) : {});
+        const parsed = data ? JSON.parse(data) : {};
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          reject(new Error("Corps JSON invalide"));
+          return;
+        }
+        resolve(parsed);
       } catch {
         reject(new Error("JSON invalide"));
       }
     });
-    req.on("error", reject);
+    req.on("error", (error) => {
+      if (!settled) reject(error);
+    });
   });
 }
 
