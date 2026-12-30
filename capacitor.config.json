@@ -1,0 +1,10 @@
+{
+  "appId": "com.oligens.zakapro",
+  "appName": "ZakaPro",
+  "webDir": "dist",
+  "server": {
+    "url": "https://zakapro.vercel.app",
+    "cleartext": false,
+    "androidScheme": "https"
+  }
+}
