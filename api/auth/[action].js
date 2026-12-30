@@ -238,9 +238,10 @@ export default async function handler(req, res) {
         const { rows } = await pool.query(
           `UPDATE users
            SET is_verified = true, verification_token = NULL, verification_expires = NULL
-           WHERE email = $1 AND verification_token = $2 AND verification_expires > now()
+           WHERE verification_token = $1 AND verification_expires > now()
+             AND ($2 = '' OR email = $2)
            RETURNING id, name, email, is_verified`,
-          [email, supplied]
+          [supplied, email]
         );
         if (!rows.length) return sendJson(res, 400, { error: "Code invalide ou expiré. Demandez un nouveau code.", code: "invalid_code" });
 
