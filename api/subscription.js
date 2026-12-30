@@ -15,9 +15,11 @@ export default async function handler(req, res) {
       const wallets = await getWalletProfile(session.sub);
       return sendJson(res, 200, {
         adminPayment: {
-          moncashPhone: process.env.ADMIN_MONCASH_PHONE || "50944617600",
-          natcashPhone: process.env.ADMIN_NATCASH_PHONE || "50940243434",
-          merchantName: process.env.ADMIN_MERCHANT_NAME || "Cleef O. JOSEPH",
+          moncashPhone: process.env.ADMIN_MONCASH_PHONE || "50937315348",
+          natcashPhone: process.env.ADMIN_NATCASH_PHONE || "50933757782",
+          moncashName: process.env.ADMIN_MONCASH_NAME || "Manoucheca Saint Louis",
+          natcashName: process.env.ADMIN_NATCASH_NAME || "Donatien Iliody",
+          merchantName: process.env.ADMIN_MERCHANT_NAME || "ZakaPro",
         },
         subscription: {
           plan: subscription.subscription_plan,
