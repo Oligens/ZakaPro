@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 
 process.env.JWT_SECRET = "zakapro-test-secret-with-at-least-32-characters";
 
-const { authReady, signToken, getSession, readBody, validateWebhookUrl } = await import("../api/_lib.js");
+const { authReady, signToken, getSession, readBody, validateWebhookUrl, resolveWebhookDestination } = await import("../api/_lib.js");
 
 function requestFrom(value, headers = {}) {
   const body = Buffer.isBuffer(value) ? value : Buffer.from(value);
@@ -49,4 +49,32 @@ test("webhook validation rejects localhost and private IP destinations", async (
 test("webhook validation rejects credentials and non-HTTP protocols", async () => {
   await assert.rejects(validateWebhookUrl("https://user:pass@example.com/hook"), /identifiants/);
   await assert.rejects(validateWebhookUrl("file:///etc/passwd"), /HTTP ou HTTPS/);
+});
+
+
+test("webhook DNS resolution rejects mixed public and private answers", async () => {
+  const resolver = async () => [
+    { address: "93.184.216.34", family: 4 },
+    { address: "127.0.0.1", family: 4 },
+  ];
+  await assert.rejects(
+    resolveWebhookDestination("https://example.com/hook", resolver),
+    /uniquement vers des adresses IP publiques/
+  );
+});
+
+test("webhook DNS resolution pins a verified public address", async () => {
+  const resolver = async () => [
+    { address: "93.184.216.34", family: 4 },
+  ];
+  const destination = await resolveWebhookDestination("https://example.com/hook", resolver);
+  assert.equal(destination.hostname, "example.com");
+  assert.equal(destination.address, "93.184.216.34");
+  assert.equal(destination.family, 4);
+});
+
+test("webhook validation rejects IPv4 special-use and IPv6 transition addresses", async () => {
+  await assert.rejects(validateWebhookUrl("http://192.0.2.10/hook"), /privées/);
+  await assert.rejects(validateWebhookUrl("http://203.0.113.10/hook"), /privées/);
+  await assert.rejects(validateWebhookUrl("http://[2002::1]/hook"), /privées/);
 });
