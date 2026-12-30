@@ -32,7 +32,7 @@ interface AuthCtx {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   sendVerification: (email: string) => Promise<void>;
-  verify: (token: string) => Promise<AuthUser>;
+  verify: (email: string, code: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
 
@@ -130,8 +130,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await call("send-verification", { email });
   }, []);
 
-  const verify = useCallback(async (token: string): Promise<AuthUser> => {
-    const data = await call("verify", { token });
+  const verify = useCallback(async (email: string, code: string): Promise<AuthUser> => {
+    const data = await call("verify", { email, code });
     if (data.user) {
       setUser(data.user);
       setStatus("authed");
