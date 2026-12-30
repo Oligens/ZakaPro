@@ -30,9 +30,9 @@ function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => entities[char]);
 }
 
-function verificationEmailHtml(name, link) {
+function verificationEmailHtml(name, code) {
   const safeName = escapeHtml(name);
-  const safeLink = escapeHtml(link);
+  const safeCode = escapeHtml(code);
   return `
   <div style="font-family:Arial,Helvetica,sans-serif;background:#090D16;padding:32px 16px;">
     <div style="max-width:520px;margin:0 auto;background:#141923;border:1px solid #1E2632;border-radius:16px;overflow:hidden;">
@@ -42,45 +42,34 @@ function verificationEmailHtml(name, link) {
       </div>
       <div style="padding:32px;">
         <h1 style="color:#E9EEF6;font-size:22px;margin:0 0 12px;">Bonjou, ${safeName}</h1>
-        <p style="color:#8B98AB;font-size:14px;line-height:1.6;margin:0 0 24px;">
-          Merci de rejoindre ZakaPro — la passerelle Mobile Money haïtienne.
-          Confirmez votre adresse email pour activer votre compte marchand.
-        </p>
-        <a href="${safeLink}" style="display:inline-block;background:#EAB308;color:#090D16;font-weight:800;font-size:14px;text-decoration:none;border-radius:10px;padding:14px 28px;">
-          Confirmer mon email
-        </a>
-        <p style="color:#5C6980;font-size:12px;line-height:1.6;margin:24px 0 0;">
-          Ce lien expire dans 24 heures.<br/>
-          Si le bouton ne fonctionne pas, copiez ce lien :<br/>
-          <span style="color:#8B98AB;word-break:break-all;">${safeLink}</span>
-        </p>
+        <p style="color:#8B98AB;font-size:14px;line-height:1.6;">Voici votre code de vérification ZakaPro :</p>
+        <div style="margin:24px 0;padding:18px;text-align:center;background:#090D16;border:1px solid #EAB308;border-radius:12px;color:#EAB308;font-size:34px;font-weight:800;letter-spacing:10px;">${safeCode}</div>
+        <p style="color:#8B98AB;font-size:13px;line-height:1.6;">Ce code expire dans 10 minutes et ne peut être utilisé qu'une seule fois. Ne le partagez avec personne.</p>
       </div>
       <div style="padding:20px 32px;border-top:1px solid #1E2632;">
-        <p style="color:#5C6980;font-size:11px;margin:0;">
-          ZakaPro · Paiements MonCash & Natcash · Port-au-Prince, Haïti
-        </p>
+        <p style="color:#5C6980;font-size:11px;margin:0;">ZakaPro · Paiements MonCash & Natcash · Haïti</p>
       </div>
     </div>
   </div>`;
 }
 
-/** Envoi SMTP isolé — lève une erreur explicite, jamais un crash. */
-async function sendVerificationEmail(email, name, token, req) {
+/** Envoi SMTP Gmail avec un code OTP à 6 chiffres. */
+async function sendVerificationEmail(email, name, code) {
   const user = String(process.env.EMAIL_USER || "").trim();
   const password = String(process.env.EMAIL_PASS || "");
   if (!user || !password) {
-    throw new Error("Configuration SMTP incomplète : renseignez EMAIL_USER et EMAIL_PASS.");
+    throw new Error("Configuration Gmail incomplète : renseignez EMAIL_USER et EMAIL_PASS dans Vercel.");
   }
   const transporter = nodemailer.createTransport({
     service: "gmail",
     auth: { user, pass: password },
   });
-  const link = `${appUrl(req)}/#/verify-email?token=${token}`;
   await transporter.sendMail({
     from: { name: "ZakaPro", address: user },
     to: email,
-    subject: "ZakaPro — Confirmez votre adresse email",
-    html: verificationEmailHtml(name, link),
+    subject: "Votre code de vérification ZakaPro",
+    text: `Bonjour ${name}, votre code ZakaPro est : ${code}. Il expire dans 10 minutes.`,
+    html: verificationEmailHtml(name, code),
   });
 }
 
@@ -158,16 +147,17 @@ export default async function handler(req, res) {
         }
 
         const passwordHash = await bcrypt.hash(password, 12);
-        const token = crypto.randomBytes(32).toString("hex");
-        const expires = new Date(Date.now() + 24 * 3600 * 1000);
+        const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+        const codeHash = crypto.createHmac("sha256", process.env.JWT_SECRET).update(code).digest("hex");
+        const expires = new Date(Date.now() + 10 * 60 * 1000);
 
         const { rows } = await pool.query(
           `INSERT INTO users (name, email, password_hash, is_verified, verification_token, verification_expires)
            VALUES ($1, $2, $3, false, $4, $5)
            RETURNING id, name, email, is_verified`,
-          [name, email, passwordHash, token, expires]
+          [name, email, passwordHash, codeHash, expires]
         );
-        created = { row: rows[0], token };
+        created = { row: rows[0], code };
       } catch (err) {
         console.error("[zakapro:auth:register:db]", err.message);
         /* Contrainte d'unicité violée entre le SELECT et l'INSERT */
@@ -184,7 +174,7 @@ export default async function handler(req, res) {
             En cas d'échec : on supprime le compte créé pour que
             l'utilisateur puisse réessayer proprement. */
       try {
-        await sendVerificationEmail(email, name, created.token, req);
+        await sendVerificationEmail(email, name, created.code);
       } catch (err) {
         console.error("[zakapro:auth:register:email]", err.message);
         try {
@@ -237,17 +227,22 @@ export default async function handler(req, res) {
       if (!dbReady()) return sendJson(res, 503, { error: "Base de données non configurée (DATABASE_URL).", code: "config" });
 
       const token = String(body.token || "");
-      if (!token) return sendJson(res, 400, { error: "Jeton manquant.", code: "invalid_token" });
+      const email = String(body.email || "").trim().toLowerCase();
+      const code = String(body.code || "").trim();
+      if (!token && (!EMAIL_RE.test(email) || !/^\\d{6}$/.test(code))) {
+        return sendJson(res, 400, { error: "Adresse email et code à 6 chiffres requis.", code: "invalid_code" });
+      }
+      const supplied = token || crypto.createHmac("sha256", process.env.JWT_SECRET).update(code).digest("hex");
 
       try {
         const { rows } = await pool.query(
           `UPDATE users
            SET is_verified = true, verification_token = NULL, verification_expires = NULL
-           WHERE verification_token = $1 AND (verification_expires IS NULL OR verification_expires > now())
+           WHERE email = $1 AND verification_token = $2 AND verification_expires > now()
            RETURNING id, name, email, is_verified`,
-          [token]
+          [email, supplied]
         );
-        if (!rows.length) return sendJson(res, 400, { error: "Lien invalide ou expiré.", code: "invalid_token" });
+        if (!rows.length) return sendJson(res, 400, { error: "Code invalide ou expiré. Demandez un nouveau code.", code: "invalid_code" });
 
         setAuthCookie(res, rows[0]);
         return sendJson(res, 200, { user: publicUser(rows[0]) });
@@ -269,10 +264,11 @@ export default async function handler(req, res) {
         if (!rows.length) return sendJson(res, 200, { ok: true }); // anti-énumération
         if (rows[0].is_verified) return sendJson(res, 200, { ok: true, already: true });
 
-        const token = crypto.randomBytes(32).toString("hex");
-        const expires = new Date(Date.now() + 24 * 3600 * 1000);
-        await pool.query("UPDATE users SET verification_token = $1, verification_expires = $2 WHERE id = $3", [token, expires, rows[0].id]);
-        await sendVerificationEmail(email, rows[0].name, token, req);
+        const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+        const codeHash = crypto.createHmac("sha256", process.env.JWT_SECRET).update(code).digest("hex");
+        const expires = new Date(Date.now() + 10 * 60 * 1000);
+        await pool.query("UPDATE users SET verification_token = $1, verification_expires = $2 WHERE id = $3", [codeHash, expires, rows[0].id]);
+        await sendVerificationEmail(email, rows[0].name, code);
         return sendJson(res, 200, { ok: true });
       } catch (err) {
         console.error("[zakapro:auth:send-verification]", err.message);
