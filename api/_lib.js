@@ -12,6 +12,8 @@ import ws from "ws";
 import jwt from "jsonwebtoken";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import http from "node:http";
+import https from "node:https";
 
 const JWT_SECRET = String(process.env.JWT_SECRET || "").trim();
 const JWT_SECRET_MIN_LENGTH = 32;
@@ -148,35 +150,30 @@ export function readBody(req, maxBytes = 1_000_000) {
 function isPrivateIp(address) {
   const version = isIP(address);
   if (version === 4) {
-    const [a, b] = address.split(".").map(Number);
+    const [a, b, c] = address.split(".").map(Number);
     return a === 0 || a === 10 || a === 127 || a >= 224 ||
       (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && (b === 0 || b === 168)) ||
-      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
-      (a === 203 && b === 0);
+      (a === 192 && (b === 0 || b === 168 || (b === 0 && c === 2))) ||
+      (a === 192 && b === 88 && c === 99) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113);
   }
   if (version === 6) {
     const ip = address.toLowerCase().split("%")[0];
     if (ip === "::" || ip === "::1" || ip.startsWith("::ffff:")) return true;
     const first = Number.parseInt(ip.split(":")[0] || "0", 16);
-    return (first & 0xfe00) === 0xfc00 ||
-      (first & 0xffc0) === 0xfe80 ||
-      (first & 0xff00) === 0xff00 ||
-      ip.startsWith("2001:db8:") ||
-      ip.startsWith("2001:0000:") ||
-      ip.startsWith("2002:");
+    // Autoriser uniquement l'espace global unicast 2000::/3, en excluant
+    // documentation, transition 6to4 et Teredo.
+    return first < 0x2000 || first > 0x3fff ||
+      ip.startsWith("2001:db8:") || ip.startsWith("2002:") ||
+      ip.startsWith("2001:0000:") || ip.startsWith("2001:0:");
   }
   return true;
 }
 
-/**
- * Validate webhook destinations before outbound requests. This blocks literal
- * private/reserved IPs, local hostnames and DNS names resolving to non-public
- * addresses. Callers must also disable redirects and apply a short timeout.
- */
-export async function validateWebhookUrl(value) {
+function normalizeWebhookUrl(value) {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
   if (raw.length > 2048) throw new Error("URL de webhook trop longue.");
@@ -186,26 +183,75 @@ export async function validateWebhookUrl(value) {
     throw new Error("Le webhook doit utiliser HTTP ou HTTPS.");
   }
   if (parsed.username || parsed.password) throw new Error("Les identifiants intégrés dans l'URL du webhook sont interdits.");
-
-  const hostname = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  const hostname = parsed.hostname.replace(/^\\[|\\]$/g, "").replace(/\\.$/, "").toLowerCase();
   if (hostname === "localhost" || hostname.endsWith(".localhost") ||
       hostname.endsWith(".local") || hostname.endsWith(".internal") ||
       hostname === "metadata.google.internal") {
     throw new Error("Les adresses réseau privées ne sont pas autorisées pour les webhooks.");
   }
-
-  if (isIP(hostname)) {
-    if (isPrivateIp(hostname)) throw new Error("Les adresses réseau privées ne sont pas autorisées pour les webhooks.");
-  } else {
-    let addresses;
-    try { addresses = await lookup(hostname, { all: true, verbatim: true }); }
-    catch { throw new Error("Le domaine du webhook ne peut pas être résolu."); }
-    if (!addresses.length || addresses.some(({ address }) => isPrivateIp(address))) {
-      throw new Error("Le domaine du webhook doit pointer uniquement vers des adresses IP publiques.");
-    }
+  if (isIP(hostname) && isPrivateIp(hostname)) {
+    throw new Error("Les adresses réseau privées ne sont pas autorisées pour les webhooks.");
   }
   parsed.hash = "";
-  return parsed.toString();
+  return parsed;
+}
+
+/**
+ * Résout le DNS une seule fois par requête sortante et épingle la connexion
+ * à l'une des IP publiques vérifiées. Le client HTTP ne peut donc pas refaire
+ * une résolution DNS différente entre validation et connexion (DNS rebinding).
+ */
+export async function resolveWebhookDestination(value, resolver = lookup) {
+  const parsed = normalizeWebhookUrl(value);
+  if (!parsed) return null;
+  const hostname = parsed.hostname.replace(/^\\[|\\]$/g, "").replace(/\\.$/, "").toLowerCase();
+  let address;
+  let family;
+  if (isIP(hostname)) {
+    address = hostname;
+    family = isIP(hostname);
+  } else {
+    let addresses;
+    try { addresses = await resolver(hostname, { all: true, verbatim: true }); }
+    catch { throw new Error("Le domaine du webhook ne peut pas être résolu."); }
+    if (!addresses.length || addresses.some(({ address: ip }) => isPrivateIp(ip))) {
+      throw new Error("Le domaine du webhook doit pointer uniquement vers des adresses IP publiques.");
+    }
+    // Épingler une adresse issue de cette résolution vérifiée.
+    ({ address, family } = addresses[0]);
+  }
+  if (isPrivateIp(address)) throw new Error("Les adresses réseau privées ne sont pas autorisées pour les webhooks.");
+  return { url: parsed, hostname, address, family };
+}
+
+export async function validateWebhookUrl(value) {
+  const destination = await resolveWebhookDestination(value);
+  return destination ? destination.url.toString() : "";
+}
+
+export async function postWebhook(value, body, headers = {}, timeoutMs = 8000) {
+  const destination = await resolveWebhookDestination(value);
+  if (!destination) return null;
+  const transport = destination.url.protocol === "https:" ? https : http;
+  return new Promise((resolve, reject) => {
+    const request = transport.request(destination.url, {
+      method: "POST",
+      headers,
+      agent: false,
+      // Force la socket vers l'IP vérifiée, tout en conservant hostname/SNI
+      // de l'URL pour la validation du certificat TLS.
+      lookup: (_host, _options, callback) => callback(null, destination.address, destination.family),
+    }, (response) => {
+      response.resume();
+      response.on("end", () => resolve({
+        code: response.statusCode || 0,
+        delivered: (response.statusCode || 0) >= 200 && (response.statusCode || 0) < 300,
+      }));
+    });
+    request.setTimeout(timeoutMs, () => request.destroy(new Error("Délai webhook dépassé.")));
+    request.on("error", reject);
+    request.end(body);
+  });
 }
 
 export function appUrl(req) {
