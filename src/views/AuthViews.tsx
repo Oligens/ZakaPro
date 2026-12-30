@@ -267,7 +267,7 @@ export function RegisterPage() {
           onSubmit={async (e) => {
             e.preventDefault();
             setOtpError("");
-            if (!/^\\d{6}$/.test(otp)) {
+            if (!/^\d{6}$/.test(otp)) {
               setOtpError("Entrez les 6 chiffres reçus par e-mail.");
               return;
             }
@@ -295,7 +295,7 @@ export function RegisterPage() {
               autoComplete="one-time-code"
               maxLength={6}
               value={otp}
-              onChange={(e) => setOtp(e.target.value.replace(/\\D/g, "").slice(0, 6))}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
               placeholder="000000"
               className={inputCls + " text-center text-2xl font-extrabold tracking-[0.45em]"}
             />
