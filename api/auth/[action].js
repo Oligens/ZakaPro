@@ -15,6 +15,7 @@ import nodemailer from "nodemailer";
 import {
   pool,
   dbReady,
+  authReady,
   readBody,
   sendJson,
   setAuthCookie,
@@ -24,7 +25,13 @@ import {
   EMAIL_RE,
 } from "../_lib.js";
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"\']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '" ': "&quot;", "\'": "&#39;" }[char]));
+}
+
 function verificationEmailHtml(name, link) {
+  const safeName = escapeHtml(name);
+  const safeLink = escapeHtml(link);
   return `
   <div style="font-family:Arial,Helvetica,sans-serif;background:#090D16;padding:32px 16px;">
     <div style="max-width:520px;margin:0 auto;background:#141923;border:1px solid #1E2632;border-radius:16px;overflow:hidden;">
@@ -33,18 +40,18 @@ function verificationEmailHtml(name, link) {
         <span style="color:#E9EEF6;font-weight:800;font-size:18px;letter-spacing:1px;margin-left:10px;">ZAKA <span style="color:#EAB308;">PRO</span></span>
       </div>
       <div style="padding:32px;">
-        <h1 style="color:#E9EEF6;font-size:22px;margin:0 0 12px;">Bonjou, ${name}</h1>
+        <h1 style="color:#E9EEF6;font-size:22px;margin:0 0 12px;">Bonjou, ${safeName}</h1>
         <p style="color:#8B98AB;font-size:14px;line-height:1.6;margin:0 0 24px;">
           Merci de rejoindre ZakaPro — la passerelle Mobile Money haïtienne.
           Confirmez votre adresse email pour activer votre compte marchand.
         </p>
-        <a href="${link}" style="display:inline-block;background:#EAB308;color:#090D16;font-weight:800;font-size:14px;text-decoration:none;border-radius:10px;padding:14px 28px;">
+        <a href="${safeLink}" style="display:inline-block;background:#EAB308;color:#090D16;font-weight:800;font-size:14px;text-decoration:none;border-radius:10px;padding:14px 28px;">
           Confirmer mon email
         </a>
         <p style="color:#5C6980;font-size:12px;line-height:1.6;margin:24px 0 0;">
           Ce lien expire dans 24 heures.<br/>
           Si le bouton ne fonctionne pas, copiez ce lien :<br/>
-          <span style="color:#8B98AB;word-break:break-all;">${link}</span>
+          <span style="color:#8B98AB;word-break:break-all;">${safeLink}</span>
         </p>
       </div>
       <div style="padding:20px 32px;border-top:1px solid #1E2632;">
@@ -107,6 +114,8 @@ export default async function handler(req, res) {
       clearAuthCookie(res);
       return sendJson(res, 200, { ok: true });
     }
+
+    if (!authReady()) return sendJson(res, 503, { error: "Authentification indisponible : configurez JWT_SECRET avec au moins 32 caractères aléatoires dans Vercel.", code: "jwt_secret_missing" });
 
     if (req.method !== "POST") return sendJson(res, 405, { error: "Méthode non autorisée", code: "method" });
 
