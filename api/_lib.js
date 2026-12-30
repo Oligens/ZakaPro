@@ -10,6 +10,8 @@
 import { Pool } from "@neondatabase/serverless";
 import ws from "ws";
 import jwt from "jsonwebtoken";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 
 const JWT_SECRET = String(process.env.JWT_SECRET || "").trim();
 const JWT_SECRET_MIN_LENGTH = 32;
@@ -140,6 +142,70 @@ export function readBody(req, maxBytes = 1_000_000) {
       if (!settled) reject(error);
     });
   });
+}
+
+
+function isPrivateIp(address) {
+  const version = isIP(address);
+  if (version === 4) {
+    const [a, b] = address.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 0 || b === 168)) ||
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 203 && b === 0);
+  }
+  if (version === 6) {
+    const ip = address.toLowerCase().split("%")[0];
+    if (ip === "::" || ip === "::1" || ip.startsWith("::ffff:")) return true;
+    const first = Number.parseInt(ip.split(":")[0] || "0", 16);
+    return (first & 0xfe00) === 0xfc00 ||
+      (first & 0xffc0) === 0xfe80 ||
+      (first & 0xff00) === 0xff00 ||
+      ip.startsWith("2001:db8:") ||
+      ip.startsWith("2001:0000:") ||
+      ip.startsWith("2002:");
+  }
+  return true;
+}
+
+/**
+ * Validate webhook destinations before outbound requests. This blocks literal
+ * private/reserved IPs, local hostnames and DNS names resolving to non-public
+ * addresses. Callers must also disable redirects and apply a short timeout.
+ */
+export async function validateWebhookUrl(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (raw.length > 2048) throw new Error("URL de webhook trop longue.");
+  let parsed;
+  try { parsed = new URL(raw); } catch { throw new Error("URL de webhook invalide."); }
+  if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) {
+    throw new Error("Le webhook doit utiliser HTTP ou HTTPS.");
+  }
+  if (parsed.username || parsed.password) throw new Error("Les identifiants intégrés dans l'URL du webhook sont interdits.");
+
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  if (hostname === "localhost" || hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") || hostname.endsWith(".internal") ||
+      hostname === "metadata.google.internal") {
+    throw new Error("Les adresses réseau privées ne sont pas autorisées pour les webhooks.");
+  }
+
+  if (isIP(hostname)) {
+    if (isPrivateIp(hostname)) throw new Error("Les adresses réseau privées ne sont pas autorisées pour les webhooks.");
+  } else {
+    let addresses;
+    try { addresses = await lookup(hostname, { all: true, verbatim: true }); }
+    catch { throw new Error("Le domaine du webhook ne peut pas être résolu."); }
+    if (!addresses.length || addresses.some(({ address }) => isPrivateIp(address))) {
+      throw new Error("Le domaine du webhook doit pointer uniquement vers des adresses IP publiques.");
+    }
+  }
+  parsed.hash = "";
+  return parsed.toString();
 }
 
 export function appUrl(req) {
