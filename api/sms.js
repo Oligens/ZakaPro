@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { dbReady, pool, readBody, sendJson, validateWebhookUrl } from "./_lib.js";
+import { dbReady, pool, readBody, sendJson, validateWebhookUrl, postWebhook } from "./_lib.js";
 import {
   activateSubscription,
   normalizePhone,
@@ -27,26 +27,15 @@ async function deliverMerchantWebhook(app, payload) {
   catch (error) { console.error("[zakapro:webhook:blocked]", error?.message || error); return { code: 0, delivered: false }; }
   const body = JSON.stringify(payload);
   const signature = signWebhook(app.secret_key, body);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetch(webhookUrl, {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        "Content-Type": "application/json",
-        "User-Agent": "ZakaPro-Webhook/1.0",
-        "X-ZakaPro-Signature": `sha256=${signature}`,
-      },
-      body,
-      signal: controller.signal,
-    });
-    return { code: response.status, delivered: response.ok };
+    return await postWebhook(webhookUrl, body, {
+      "Content-Type": "application/json",
+      "User-Agent": "ZakaPro-Webhook/1.0",
+      "X-ZakaPro-Signature": `sha256=${signature}`,
+    }, 8000);
   } catch (error) {
     console.error("[zakapro:webhook]", error?.message || error);
     return { code: 0, delivered: false };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
