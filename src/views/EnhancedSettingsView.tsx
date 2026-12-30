@@ -4,7 +4,7 @@ import { CopyBtn, inputCls, labelCls } from "../components/ui";
 import { IconCheck, IconPhone, IconRefresh, IconZap } from "../components/icons";
 
 type Plan = "monthly" | "yearly";
-type AdminPayment = { moncashPhone: string; natcashPhone: string; merchantName: string };
+type AdminPayment = { moncashPhone: string; natcashPhone: string; moncashName: string; natcashName: string; merchantName: string };
 const PLANS: Record<Plan, { label: string; amount: number; duration: string }> = {
   monthly: { label: "Mensuel", amount: 250, duration: "1 mois" },
   yearly: { label: "Annuel", amount: 2500, duration: "1 an" },
@@ -15,7 +15,7 @@ function PaymentModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [plan, setPlan] = useState<Plan>("monthly");
-  const [adminPayment, setAdminPayment] = useState<AdminPayment>({ moncashPhone: "50944617600", natcashPhone: "50940243434", merchantName: "Cleef O. JOSEPH" });
+  const [adminPayment, setAdminPayment] = useState<AdminPayment>({ moncashPhone: "50937315348", natcashPhone: "50933757782", moncashName: "Manoucheca Saint Louis", natcashName: "Donatien Iliody", merchantName: "ZakaPro" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -56,7 +56,7 @@ function PaymentModal({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="space-y-4 p-5">
             <div className="rounded-xl border border-gold/35 bg-gold/10 p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-wide text-fog">Montant requis</p><p className="mt-1 font-display text-2xl font-extrabold text-gold">{current.amount} HTG</p></div><span className="rounded-lg border border-mint/25 bg-mint/10 px-2.5 py-1.5 text-[10px] font-extrabold text-mint">{current.label}</span></div><p className="mt-2 text-[11px] leading-relaxed text-fog">Envoyez <strong className="text-snow">au minimum {current.amount} HTG</strong>. Un montant inférieur sera automatiquement refusé et n'activera pas l'abonnement.</p></div>
-            <div className="rounded-xl border border-edge bg-panel2 p-3.5"><p className="mb-2 text-[10px] font-extrabold uppercase tracking-wide text-fog">Compte destinataire</p><p className="text-sm font-extrabold text-snow">{adminPayment.merchantName}</p><div className="mt-3 space-y-2"><div className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-panel px-3 py-2.5"><div><p className="text-[10px] font-bold text-fog">MonCash</p><p className="font-mono text-xs font-extrabold text-snow">{moncash}</p></div><CopyBtn text={moncash} label="Copier" className="px-2 py-1.5" /></div><div className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-panel px-3 py-2.5"><div><p className="text-[10px] font-bold text-fog">Natcash</p><p className="font-mono text-xs font-extrabold text-snow">{natcash}</p></div><CopyBtn text={natcash} label="Copier" className="px-2 py-1.5" /></div></div></div>
+            <div className="rounded-xl border border-edge bg-panel2 p-3.5"><p className="mb-2 text-[10px] font-extrabold uppercase tracking-wide text-fog">Compte destinataire</p><p className="text-sm font-extrabold text-snow">Comptes de réception ZakaPro</p><div className="mt-3 space-y-2"><div className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-panel px-3 py-2.5"><div><p className="text-[10px] font-bold text-fog">MonCash · {adminPayment.moncashName}</p><p className="font-mono text-xs font-extrabold text-snow">{moncash}</p></div><CopyBtn text={moncash} label="Copier" className="px-2 py-1.5" /></div><div className="flex items-center justify-between gap-3 rounded-lg border border-edge bg-panel px-3 py-2.5"><div><p className="text-[10px] font-bold text-fog">Natcash · {adminPayment.natcashName}</p><p className="font-mono text-xs font-extrabold text-snow">{natcash}</p></div><CopyBtn text={natcash} label="Copier" className="px-2 py-1.5" /></div></div></div>
             <div className="rounded-lg border border-edge bg-panel px-3 py-2.5 text-[11px] leading-relaxed text-fog"><span className="font-bold text-snow">Expéditeur :</span> {name} · {phone}<br />Après réception du SMS, le système compare automatiquement le nom, le numéro, le plan et le montant avec votre demande.</div>
             <div className="flex items-center gap-2 rounded-lg border border-mint/25 bg-mint/10 px-3 py-2.5 text-[11px] font-bold text-mint"><IconCheck width={14} height={14} /> Paiement en attente de confirmation SMS.</div>
             <button type="button" onClick={onClose} className="w-full cursor-pointer rounded-xl border border-edge2 bg-panel2 py-3 text-xs font-extrabold text-snow hover:border-gold/50 hover:text-gold">Fermer</button>
