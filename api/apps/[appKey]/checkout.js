@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { dbReady, getSession, pool, readBody, sendJson } from "../../_lib.js";
+import { dbReady, getSession, pool, readBody, sendJson, validateWebhookUrl, postWebhook } from "../../_lib.js";
 import { ensureMonetizationTables, getMonetizationConfig, getUserWallet, creditWallet, debitWallet } from "../../_wallet.js";
 
 // Haitian phone numbers use the +509 country code and exactly 8 national digits.
@@ -41,15 +41,22 @@ async function getApp(appKey) {
 }
 async function sendWebhook(app, payload) {
   if (!app?.webhook_url) return null;
+  let webhookUrl;
+  try {
+    webhookUrl = await validateWebhookUrl(app.webhook_url);
+  } catch (error) {
+    console.error("[zakapro:monetization:webhook:blocked]", error?.message || error);
+    return { code: 0, delivered: false };
+  }
+
   const body = JSON.stringify(payload);
   const sig = crypto.createHmac("sha256", app.secret_key).update(body).digest("hex");
   try {
-    const response = await fetch(app.webhook_url, {
-      method: "POST",
-      headers: {"Content-Type":"application/json","User-Agent":"ZakaPro-Monetization/1.0","X-ZakaPro-Signature":`sha256=${sig}`},
-      body
-    });
-    return {code:response.status,delivered:response.ok};
+    return await postWebhook(webhookUrl, body, {
+      "Content-Type": "application/json",
+      "User-Agent": "ZakaPro-Monetization/1.0",
+      "X-ZakaPro-Signature": `sha256=${sig}`,
+    }, 8000);
   } catch (error) {
     console.error("[zakapro:monetization:webhook]", error?.message || error);
     return {code:0,delivered:false};
