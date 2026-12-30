@@ -225,6 +225,9 @@ export function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [otpError, setOtpError] = useState("");
   const [sendingAgain, setSendingAgain] = useState(false);
   const [sentAgain, setSentAgain] = useState(false);
   const [shake, setShake] = useState(0);
@@ -259,40 +262,66 @@ export function RegisterPage() {
 
   if (sent) {
     return (
-      <AuthShell title="Vérifiez votre boîte mail" sub="Un e-mail de confirmation vient de vous être envoyé.">
-        <div className="grid place-items-center py-4 text-center">
-          <span className="grid h-16 w-16 place-items-center rounded-full border-2 border-mint/50 bg-mint/12 text-mint">
-            <IconMail width={28} height={28} />
-          </span>
-          <p className="mt-4 text-sm font-bold text-snow">
-            Lien envoyé à <span className="text-gold">{email}</span>
+      <AuthShell title="Vérifiez votre boîte mail" sub="Saisissez le code à 6 chiffres envoyé par Gmail.">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setOtpError("");
+            if (!/^\d{6}$/.test(otp)) {
+              setOtpError("Entrez les 6 chiffres reçus par e-mail.");
+              return;
+            }
+            setVerifying(true);
+            try {
+              await auth.verify(email, otp);
+              navigate(PATHS.apps, { replace: true });
+            } catch (err) {
+              setOtpError((err as ApiError).message);
+            } finally {
+              setVerifying(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <p className="text-center text-sm font-bold text-snow">
+            Un code a été envoyé à <span className="text-gold">{email}</span>
           </p>
-          <p className="mt-2 max-w-xs text-xs leading-relaxed text-fog">
-            Cliquez sur le bouton « Confirmer mon email » pour activer votre compte (lien valable 24 h).
-            Pensez à vérifier vos courriers indésirables.
-          </p>
-          <div className="mt-5 flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                setSendingAgain(true);
-                try {
-                  await auth.sendVerification(email);
-                  setSentAgain(true);
-                } finally {
-                  setSendingAgain(false);
-                }
-              }}
-              disabled={sendingAgain}
-              className="cursor-pointer rounded-lg border border-edge2 bg-panel2 px-4 py-2.5 text-xs font-bold text-fog transition-colors hover:border-gold/50 hover:text-gold disabled:opacity-50"
-            >
-              {sentAgain ? "Email renvoyé" : sendingAgain ? "Envoi en cours…" : "Renvoyer l'email"}
-            </button>
-            <Link to={PATHS.login} className="text-xs font-extrabold text-gold hover:underline">
-              J'ai confirmé — me connecter
-            </Link>
+          <div>
+            <label className={labelCls} htmlFor="reg-otp">Code de vérification</label>
+            <input
+              id="reg-otp"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="000000"
+              className={inputCls + " text-center text-2xl font-extrabold tracking-[0.45em]"}
+            />
+            <FieldError msg={otpError} />
           </div>
-        </div>
+          <SubmitBtn busy={verifying}>Vérifier mon adresse e-mail</SubmitBtn>
+          <button
+            type="button"
+            onClick={async () => {
+              setSendingAgain(true);
+              setOtpError("");
+              try {
+                await auth.sendVerification(email);
+                setSentAgain(true);
+              } catch (err) {
+                setOtpError((err as ApiError).message);
+              } finally {
+                setSendingAgain(false);
+              }
+            }}
+            disabled={sendingAgain}
+            className="w-full cursor-pointer rounded-lg border border-edge2 bg-panel2 px-4 py-2.5 text-xs font-bold text-fog hover:border-gold/50 hover:text-gold disabled:opacity-50"
+          >
+            {sentAgain ? "Nouveau code envoyé" : sendingAgain ? "Envoi en cours…" : "Renvoyer un code"}
+          </button>
+        </form>
       </AuthShell>
     );
   }
