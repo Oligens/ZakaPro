@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 
 process.env.JWT_SECRET = "zakapro-test-secret-with-at-least-32-characters";
 
-const { authReady, signToken, getSession, readBody } = await import("../api/_lib.js");
+const { authReady, signToken, getSession, readBody, validateWebhookUrl } = await import("../api/_lib.js");
 
 function requestFrom(value, headers = {}) {
   const body = Buffer.isBuffer(value) ? value : Buffer.from(value);
@@ -37,4 +37,16 @@ test("readBody rejects requests larger than the configured byte limit", async ()
   const declared = Readable.from([]);
   declared.headers = { "content-length": "11" };
   await assert.rejects(readBody(declared, 10), /trop volumineux/);
+});
+
+test("webhook validation rejects localhost and private IP destinations", async () => {
+  await assert.rejects(validateWebhookUrl("http://127.0.0.1/hook"), /privées/);
+  await assert.rejects(validateWebhookUrl("http://10.0.0.8/hook"), /privées/);
+  await assert.rejects(validateWebhookUrl("http://localhost/hook"), /privées/);
+  await assert.rejects(validateWebhookUrl("http://[::1]/hook"), /privées/);
+});
+
+test("webhook validation rejects credentials and non-HTTP protocols", async () => {
+  await assert.rejects(validateWebhookUrl("https://user:pass@example.com/hook"), /identifiants/);
+  await assert.rejects(validateWebhookUrl("file:///etc/passwd"), /HTTP ou HTTPS/);
 });
