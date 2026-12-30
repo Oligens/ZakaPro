@@ -115,7 +115,10 @@ jobs:
           import xml.etree.ElementTree as ET
 
           path = "android/app/src/main/AndroidManifest.xml"
-          android_ns = "{http://schemas.android.com/apk/res/android}"
+          android_uri = "http://schemas.android.com/apk/res/android"
+          android_ns = "{" + android_uri + "}"
+          # Preserve the Android namespace prefix used by the rest of the manifest.
+          ET.register_namespace("android", android_uri)
           tree = ET.parse(path)
           root = tree.getroot()
           application = root.find("application")
