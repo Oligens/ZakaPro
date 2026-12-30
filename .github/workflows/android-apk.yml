@@ -105,6 +105,27 @@ jobs:
           EOF
           cp "$RES/mipmap-anydpi/ic_launcher.xml" "$RES/mipmap-anydpi/ic_launcher_round.xml"
 
+          # Capacitor also generates density-specific PNGs with the default Android robot.
+          # Those PNGs take precedence over the custom anydpi vector/adaptive resources.
+          rm -f "$RES"/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher*.png
+          rm -f "$RES"/mipmap-anydpi-v21/ic_launcher.xml "$RES"/mipmap-anydpi-v21/ic_launcher_round.xml
+
+          # Explicitly bind both launcher icon attributes in the generated native manifest.
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          path = "android/app/src/main/AndroidManifest.xml"
+          android_ns = "{http://schemas.android.com/apk/res/android}"
+          tree = ET.parse(path)
+          root = tree.getroot()
+          application = root.find("application")
+          if application is None:
+              raise SystemExit("AndroidManifest.xml has no <application> element")
+          application.set(android_ns + "icon", "@mipmap/ic_launcher")
+          application.set(android_ns + "roundIcon", "@mipmap/ic_launcher_round")
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          PY
+
       - name: Build debug APK
         run: |
           cd android
