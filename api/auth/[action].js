@@ -92,6 +92,10 @@ export default async function handler(req, res) {
   const action = req.query.action;
 
   try {
+    if (action !== "logout" && !authReady()) {
+      return sendJson(res, 503, { error: "Authentification indisponible : configurez JWT_SECRET avec au moins 32 caractères aléatoires dans Vercel.", code: "jwt_secret_missing" });
+    }
+
     /* ---------- me ---------- */
     if (action === "me") {
       const session = getSession(req);
@@ -115,8 +119,6 @@ export default async function handler(req, res) {
       clearAuthCookie(res);
       return sendJson(res, 200, { ok: true });
     }
-
-    if (!authReady()) return sendJson(res, 503, { error: "Authentification indisponible : configurez JWT_SECRET avec au moins 32 caractères aléatoires dans Vercel.", code: "jwt_secret_missing" });
 
     if (req.method !== "POST") return sendJson(res, 405, { error: "Méthode non autorisée", code: "method" });
 
