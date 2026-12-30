@@ -37,13 +37,19 @@ jobs:
           node -e "const a=require('./npm-audit.json'); const v=a.metadata?.vulnerabilities ?? {}; console.log('npm audit:', JSON.stringify(v));"
 
       - name: Install temporary Capacitor Android toolchain
-        run: npm install --no-save --package-lock=false @capacitor/core@8.7.2 @capacitor/cli@8.7.2 @capacitor/android@8.7.2
+        run: npm install --no-save --package-lock=false @capacitor/core@8.7.2 @capacitor/cli@8.7.2 @capacitor/android@8.7.2 @capacitor/assets sharp
 
       - name: Build web assets
         run: npm run build
 
       - name: Generate Android project
         run: npx cap add android
+
+      - name: Generate ZakaPro launcher icon
+        run: |
+          mkdir -p assets
+          node --input-type=module -e "import sharp from 'sharp'; await sharp('public/icons/zakapro-icon.svg').resize(1024, 1024).png().toFile('assets/icon-only.png');"
+          npx capacitor-assets generate --android
 
       - name: Synchronize Android project
         run: npx cap sync android
