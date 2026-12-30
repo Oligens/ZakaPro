@@ -183,7 +183,7 @@ function normalizeWebhookUrl(value) {
     throw new Error("Le webhook doit utiliser HTTP ou HTTPS.");
   }
   if (parsed.username || parsed.password) throw new Error("Les identifiants intégrés dans l'URL du webhook sont interdits.");
-  const hostname = parsed.hostname.replace(/^\\[|\\]$/g, "").replace(/\\.$/, "").toLowerCase();
+  const hostname = parsed.hostname.replaceAll("[", "").replaceAll("]", "").replace(/\.$/, "").toLowerCase();
   if (hostname === "localhost" || hostname.endsWith(".localhost") ||
       hostname.endsWith(".local") || hostname.endsWith(".internal") ||
       hostname === "metadata.google.internal") {
@@ -204,7 +204,7 @@ function normalizeWebhookUrl(value) {
 export async function resolveWebhookDestination(value, resolver = lookup) {
   const parsed = normalizeWebhookUrl(value);
   if (!parsed) return null;
-  const hostname = parsed.hostname.replace(/^\\[|\\]$/g, "").replace(/\\.$/, "").toLowerCase();
+  const hostname = parsed.hostname.replaceAll("[", "").replaceAll("]", "").replace(/\.$/, "").toLowerCase();
   let address;
   let family;
   if (isIP(hostname)) {
