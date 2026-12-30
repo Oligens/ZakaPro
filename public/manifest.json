@@ -6,26 +6,19 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": [
-    "standalone",
-    "minimal-ui"
-  ],
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
-  "background_color": "#090D16",
-  "theme_color": "#090D16",
+  "background_color": "#0B1424",
+  "theme_color": "#0B1424",
   "lang": "fr",
   "dir": "ltr",
-  "categories": [
-    "finance",
-    "business",
-    "productivity"
-  ],
+  "categories": ["finance", "business", "productivity"],
   "icons": [
     {
       "src": "/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ],
   "shortcuts": [
@@ -34,36 +27,21 @@
       "short_name": "Dashboard",
       "description": "Solde, transactions et statistiques de vos applications",
       "url": "/#/apps",
-      "icons": [
-        {
-          "src": "/icons/icon.svg",
-          "sizes": "any"
-        }
-      ]
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "any" }]
     },
     {
       "name": "Écouteur SMS",
       "short_name": "SMS",
       "description": "Surveillance MonCash & Natcash en temps réel",
       "url": "/#/sms-listener",
-      "icons": [
-        {
-          "src": "/icons/icon.svg",
-          "sizes": "any"
-        }
-      ]
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "any" }]
     },
     {
       "name": "Livraisons urgentes",
       "short_name": "Livraisons",
       "description": "File d'attente des alertes de livraison",
       "url": "/#/deliveries",
-      "icons": [
-        {
-          "src": "/icons/icon.svg",
-          "sizes": "any"
-        }
-      ]
+      "icons": [{ "src": "/icons/icon.svg", "sizes": "any" }]
     }
   ]
 }
