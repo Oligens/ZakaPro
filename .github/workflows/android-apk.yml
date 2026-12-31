@@ -124,6 +124,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Prepare stable APK filename
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk ZakaPro.apk
+
       - name: Publish stable Android APK download
         uses: softprops/action-gh-release@v2
         with:
@@ -132,7 +135,7 @@ jobs:
           body: |
             Version Android officielle de ZakaPro.
             Téléchargez ZakaPro.apk et installez-le sur votre appareil Android.
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: ZakaPro.apk
           overwrite_files: true
           make_latest: false
 
